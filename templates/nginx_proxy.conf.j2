@@ -1,0 +1,24 @@
+server {
+    listen 80;
+    server_name {{ main_domain }} {% for sub in subdomains %} {{ sub }} {% endfor %};
+
+    location / {
+        proxy_pass http://10.10.10.2:{{ main_port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+
+{% for custom in custom_services %}
+server {
+    listen 80;
+    server_name {{ custom.domain }};
+
+    location / {
+        proxy_pass http://10.10.10.2:{{ custom.port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+{% endfor %}
+

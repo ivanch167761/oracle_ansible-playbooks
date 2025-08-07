@@ -1,0 +1,72 @@
+- name: Setup Reverse VPN Gateway on Oracle VM
+  hosts: oracle
+  become: yes
+
+  vars:
+    main_domain: triggersource.org
+    subdomains:
+      - cv.triggersource.org
+      - test.triggersource.org
+    main_port: 8080
+
+    custom_services:
+      - domain: other.triggersource.org
+        port: 9090
+
+  tasks:
+    - name: Install required packages
+      apt:
+        name:
+          - wireguard
+        update_cache: yes
+
+    - name: Copy WireGuard config
+      copy:
+        src: files/wg0.conf
+        dest: /etc/wireguard/wg0.conf
+        owner: root
+        group: root
+        mode: 0600
+
+    - name: Enable and start WireGuard
+      systemd:
+        name: wg-quick@wg0
+        state: started
+        enabled: yes
+
+    - name: Enable IP forwarding
+      sysctl:
+        name: net.ipv4.ip_forward
+        value: "1"
+        state: present
+        reload: yes
+
+    - name: Configure Nginx reverse proxy
+      template:
+        src: templates/nginx_proxy.conf.j2
+        dest: /etc/nginx/sites-available/homelab-proxy
+
+    - name: Enable Nginx site
+      file:
+        src: /etc/nginx/sites-available/homelab-proxy
+        dest: /etc/nginx/sites-enabled/homelab-proxy
+        state: link
+        force: yes
+
+    - name: Remove default Nginx site
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Reload Nginx
+      service:
+        name: nginx
+        state: reloaded
+
+    - name: Obtain SSL certificates via Certbot
+      command: >
+        certbot --nginx --non-interactive --agree-tos
+        -m admin@{{ main_domain }}
+        -d {{ main_domain }} {% for sub in subdomains %} -d {{ sub }} {% endfor %} {% for custom in custom_services %} -d {{ custom.domain }} {% endfor %}
+      args:
+        creates: /etc/letsencrypt/live/{{ main_domain }}/fullchain.pem
